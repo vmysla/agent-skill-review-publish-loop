@@ -49,10 +49,10 @@ If the user has only one pending item, keyword matches anywhere in the polling w
 For items whose status just flipped to `approved`:
 
 1. Read the current doc content back from Drive:
+   ```sh
+   CONTENT=$(python3 scripts/drive.py export "$DOC_ID" text/plain)
    ```
-   mcp__claude_ai_Google_Drive__read_file_content with fileId = item.doc_id
-   ```
-   (This returns the possibly-edited text — not the original content we sent.)
+   (This returns the possibly-edited text — not the original content we sent.) Use `text/html` instead of `text/plain` if the publisher needs formatting preserved. If the export call fails, log the error and leave the item `approved` — do not publish stale content.
 2. If `config.publisher_command` is empty: leave the item as `approved` (not `published`), send a Telegram note `✅ Approved but no publisher configured. Set one with /review-publish-loop setup.`, and continue.
 3. Otherwise: invoke the publisher. Two dispatch modes depending on the shape of `publisher_command`:
    - **Slash command** (starts with `/`): the skill itself cannot invoke another slash command directly. Instead, print an instruction to the orchestrator (the surrounding Claude conversation) to run it next, including the content. Format as:

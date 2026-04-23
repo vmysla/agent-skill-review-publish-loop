@@ -41,9 +41,11 @@ The installer detects it's running inside a checkout and **symlinks** your clone
 
 ## Requirements
 
-- Claude Code with the **Google Drive MCP connector** enabled (the skill uses `mcp__claude_ai_Google_Drive__*` tools — no separate OAuth needed)
-- `curl` and `jq` (for Telegram Bot API calls)
+- `python3` (3.8+) — for the bundled `scripts/drive.py` Google Drive client (stdlib only)
+- `pandoc` — converts markdown drafts to `.docx` before upload (`brew install pandoc`)
+- `curl` and `jq` — for Telegram Bot API calls and JSON parsing
 - A Telegram account
+- A Google account + a one-time OAuth client of your own (see setup step 3). The skill does **not** use Claude Code's Google Drive MCP connector, and does **not** depend on `rclone` — both were tried and discarded for the reasons documented in `reference.md`.
 
 ## Daily use
 

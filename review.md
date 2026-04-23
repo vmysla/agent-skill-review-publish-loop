@@ -22,20 +22,55 @@ Always prefix the title with `[Review] ` so the user can tell review docs apart 
 
 ### 2. Create the Google Doc
 
-Use `mcp__claude_ai_Google_Drive__create_file`:
-- `title`: the title from step 1
-- `mimeType`: `text/plain`  *(Drive auto-converts to `application/vnd.google-apps.document`; see reference.md if you need to disable conversion)*
-- `content`: the draft text, base64-encoded
-- `parentId`: `drive_folder_id` from config
+The goal: upload a real `.docx` so Drive converts it into a native Google Doc with proper formatting (headings, tables, lists, bold) — not raw markdown shown as plain text.
 
-Encode the body with `base64` (macOS/BSD: `base64` with no flags wraps; use `base64 | tr -d '\n'`).
+**2a. Convert content to docx locally with pandoc.** Write the draft text to a temp `.md` file and run:
 
-Capture the returned file's `id` and build the doc URL:
-`https://docs.google.com/document/d/<id>/edit`
+```sh
+TMPDIR=$(mktemp -d)
+printf '%s' "$CONTENT" > "$TMPDIR/draft.md"
+pandoc "$TMPDIR/draft.md" -f gfm -o "$TMPDIR/draft.docx"
+```
 
-If the create call fails:
-- Auth error → tell user to reconnect Google Drive MCP; do not delete the draft.
-- Quota / transient → retry once after 3s, then fail loudly.
+Use `-f gfm` (GitHub-Flavored Markdown) so tables and task lists render. If the input doesn't look like markdown (no `#`, `*`, `|`, backticks in the first 500 chars), pass `-f markdown` instead — pandoc still produces a clean docx of paragraphs.
+
+If `pandoc` is not installed, fail with: `pandoc is required for docx conversion. Install with: brew install pandoc` — do **not** silently fall back to text/plain (loses formatting).
+
+**2b. Upload the docx via `scripts/drive.py` (streams raw bytes — no base64).**
+
+Preconditions: `~/.config/claude-review-publish-loop/drive.json` must hold `client_id`, `client_secret`, and `refresh_token`. Setup step 3 writes these. Quick sanity check before uploading:
+
+```sh
+python3 scripts/drive.py whoami
+```
+
+If `whoami` fails with `missing config` or `no refresh_token`, abort with this exact message and do **not** delete the draft:
+
+```
+drive.py is not authorized. Re-run /review-publish-loop setup (step 3) to register the OAuth client and complete the browser auth.
+```
+
+The MCP tool `mcp__claude_ai_Google_Drive__create_file` is **deprecated for this skill** — it required base64 bodies which the user's policy blocks. Do not fall back to it. Any older instructions mentioning `rclone` are also obsolete.
+
+Upload and convert to a native Google Doc in one call:
+
+```sh
+UPLOAD_JSON=$(python3 scripts/drive.py upload \
+  "$DRIVE_FOLDER_ID" "$TITLE" "$TMPDIR/draft.docx")
+DOC_ID=$(printf '%s' "$UPLOAD_JSON" | jq -r '.id')
+DOC_URL=$(printf '%s' "$UPLOAD_JSON" | jq -r '.webViewLink')
+```
+
+`drive.py upload` POSTs `multipart/related` to `/upload/drive/v3/files?uploadType=multipart` with metadata `{mimeType: application/vnd.google-apps.document, parents: [folder_id]}` — Drive stores it as a native Google Doc, no post-processing needed. `$DOC_URL` is Drive's returned `webViewLink` (e.g. `https://docs.google.com/document/d/<id>/edit?usp=drivesdk`). You may also build `https://docs.google.com/document/d/${DOC_ID}/edit` if you prefer a cleaner URL — both resolve to the same doc.
+
+Clean up the temp dir: `rm -rf "$TMPDIR"`.
+
+If `drive.py upload` exits non-zero, inspect the stderr:
+- `HTTP 401` / `Invalid Credentials` → refresh token was revoked. Tell the user to re-run `python3 scripts/drive.py auth`; do not delete the draft.
+- `HTTP 403` with `rateLimitExceeded` → transient. Retry once after 5s, then fail loudly.
+- `HTTP 403` with `Google Drive API has not been used` → Drive API disabled on the credentials' project. Link them to the activation URL in the error body; retry after they enable it.
+- `HTTP 404` on the folder → `drive_folder_id` in `config.json` is stale; re-run setup step 3e.
+- Any other non-zero exit → surface the stderr verbatim.
 
 ### 3. Send the Telegram notification
 

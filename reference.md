@@ -51,10 +51,12 @@ Base URL: `https://api.telegram.org/bot<TOKEN>`
 
 ## Google Drive — MIME types & conversion
 
-- Upload `text/plain` → becomes an editable Google Doc (`application/vnd.google-apps.document`) by default. This is what we want.
-- If you need the raw `.txt` file instead, set `disableConversionToGoogleType: true` — but then the file isn't editable in Google Docs, so the reviewer can't make inline edits. **Don't do this** for our use case.
-- Folders: `application/vnd.google-apps.folder`; created with no content.
-- Reading back after user edits: `mcp__claude_ai_Google_Drive__read_file_content` returns a natural-language (plain-text) representation of the doc. For this skill that's exactly what we want to hand to the publisher.
+This skill uses its own Drive API client (`scripts/drive.py`) — stdlib-only Python, loopback OAuth, stored credentials at `~/.config/claude-review-publish-loop/drive.json`. The MCP `mcp__claude_ai_Google_Drive__*` tools are **not used**: they required base64 bodies regardless of mime type, which is blocked by the user's policy. `rclone` was an intermediate implementation but was dropped because its shared default OAuth client hits per-minute rate limits.
+
+- **Preferred upload**: `application/vnd.openxmlformats-officedocument.wordprocessingml.document` (`.docx`) with metadata `mimeType: application/vnd.google-apps.document` → Drive converts on arrival into an editable Google Doc with proper formatting (headings, tables, lists, bold/italic). This is what `drive.py upload` does via `multipart/related` POST to `/upload/drive/v3/files?uploadType=multipart`.
+- Folders: `application/vnd.google-apps.folder`; created via `drive.py mkdir <name>` (no content body).
+- Reading a doc back after edits: GET `/drive/v3/files/<id>/export?mimeType=text/plain` for plain-text publisher input, or `text/html` if you need formatting preserved. Not yet wrapped as a `drive.py` subcommand — add one if `check.md` needs it.
+- `drive.py` refreshes access tokens automatically when the cached one expires. Refresh token + access token are stored in `drive.json` (chmod 600).
 
 ## Approval keyword list (final)
 
