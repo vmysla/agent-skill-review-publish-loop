@@ -116,7 +116,22 @@ Save `FOLDER_ID` as `drive_folder_id` and `NAME` as `drive_folder_name` in `conf
 
 > Folder ready: `<NAME>` → `https://drive.google.com/drive/folders/<id>`
 
-## 4. Configure the publisher
+## 4. Configure the approved-snapshot directory
+
+Ask the user, via `AskUserQuestion`:
+
+> Where should approved reviews be saved locally? (Enter a path, or Skip to keep the Drive doc as the only artifact.)
+
+Rationale: when a review is approved, `check.md` exports the reviewer's final edited text from Google Docs and writes it as a markdown file with frontmatter into this directory. Downstream skills / humans pick up from there — e.g. a `/publish-to-linkedin` skill can watch `<repo>/linkedin/approved/` for new files.
+
+Options:
+- A path under the current project (e.g. `<cwd>/linkedin/approved/` if a `linkedin/` directory already exists — detect and suggest).
+- `~/Documents/claude-approved/`
+- `Skip — no local snapshot`
+
+Save the chosen absolute path as `approved_dir` in `config.json`. If Skip, leave `approved_dir` as an empty string. Create the directory up-front if it doesn't exist (so the first approval doesn't fail).
+
+## 5. Configure the publisher
 
 Ask the user, via `AskUserQuestion`:
 
@@ -127,9 +142,9 @@ Options to present (first three as concrete choices, always offer "Other" via th
 - `/publish-to-blog`
 - `Skip — configure later`
 
-If the user picks "Skip", leave `publisher_command` as an empty string but let them continue; the `check` subcommand will refuse to publish until they set one (either by re-running `setup` or editing `~/.config/claude-review-publish-loop/config.json`). If set, the publisher receives the full doc text as its argument and is expected to handle posting.
+If the user picks "Skip", leave `publisher_command` as an empty string but let them continue; the `check` subcommand will still snapshot approved content to `approved_dir` (if set), but won't dispatch anything. You can set one later by re-running `setup` or editing `~/.config/claude-review-publish-loop/config.json`. If set, the publisher receives the full doc text (or the snapshot path) as its argument and is expected to handle posting.
 
-## 5. Final check
+## 6. Final check
 
 Print a compact summary the user can verify:
 
@@ -138,6 +153,7 @@ Print a compact summary the user can verify:
   Telegram bot:     @<username>  (••••••)
   Chat ID:          <chat_id>
   Drive folder:     <folder_name>  →  <folder_url>
+  Approved dir:     <approved_dir or "(not set — Drive doc is the only artifact)">
   Publisher:        <publisher_command or "(not set — run setup again to configure)">
 
 Try it:

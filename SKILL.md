@@ -44,6 +44,7 @@ Config lives at `~/.config/claude-review-publish-loop/config.json` with shape:
   "telegram_chat_id": "987654321",
   "drive_folder_id": "1aBcDeFgHiJkLm...",
   "drive_folder_name": "Claude Review Queue",
+  "approved_dir": "/Users/me/src/my-pipeline/linkedin/approved",
   "publisher_command": "/publish-to-linkedin",
   "last_telegram_offset": 0,
   "pending": [
@@ -53,11 +54,14 @@ Config lives at `~/.config/claude-review-publish-loop/config.json` with shape:
       "title": "Draft post: Claude agent skills",
       "sent_at": "2026-04-22T14:02:11Z",
       "telegram_message_id": 42,
-      "status": "awaiting_review"
+      "status": "awaiting_review",
+      "approved_local_path": null
     }
   ]
 }
 ```
+
+`approved_dir` (optional) is where `check.md` writes a local markdown snapshot of each approved doc's final content. If unset, the Drive doc is the only artifact.
 
 State keys:
 - `status` on each pending item: `awaiting_review` → `approved` → `published`

@@ -44,7 +44,7 @@ Look for an approving message, in priority order:
 
 If the user has only one pending item, keyword matches anywhere in the polling window apply to that item. If there are multiple pending items, **require** a reply match (or an explicit mention like the doc title / first 20 chars) to disambiguate — otherwise leave the item `awaiting_review` and print an ambiguity warning.
 
-### 4. For each approved item, dispatch the publisher
+### 4. For each approved item, snapshot then dispatch
 
 For items whose status just flipped to `approved`:
 
@@ -53,18 +53,44 @@ For items whose status just flipped to `approved`:
    CONTENT=$(python3 scripts/drive.py export "$DOC_ID" text/plain)
    ```
    (This returns the possibly-edited text — not the original content we sent.) Use `text/html` instead of `text/plain` if the publisher needs formatting preserved. If the export call fails, log the error and leave the item `approved` — do not publish stale content.
-2. If `config.publisher_command` is empty: leave the item as `approved` (not `published`), send a Telegram note `✅ Approved but no publisher configured. Set one with /review-publish-loop setup.`, and continue.
-3. Otherwise: invoke the publisher. Two dispatch modes depending on the shape of `publisher_command`:
-   - **Slash command** (starts with `/`): the skill itself cannot invoke another slash command directly. Instead, print an instruction to the orchestrator (the surrounding Claude conversation) to run it next, including the content. Format as:
+
+2. **Snapshot the approved content to `approved_dir` (if configured).** This gives downstream skills / humans a durable local copy of the reviewer's final version, independent of Drive.
+
+   If `config.approved_dir` is set and non-empty:
+   - Ensure the directory exists: `mkdir -p "$approved_dir"`.
+   - Derive a filename: `<YYYY-MM-DD>-<HHMM>-<slug>.md`, where timestamp is the approval time (UTC) and slug is the title lowercased, non-alphanumeric → `-`, collapsed, trimmed to ~80 chars. Strip the `[Review] ` prefix first.
+   - Write a small YAML frontmatter followed by the exported content:
+     ```
+     ---
+     status: approved
+     approved_at: <ISO-8601 UTC>
+     source_doc_id: <doc_id>
+     source_doc_url: <doc_url>
+     title: <title without [Review] prefix>
+     ---
+
+     <exported plain-text body>
+     ```
+   - Record the local path on the pending item as `approved_local_path`.
+
+   If `approved_dir` is empty or unset: skip this step silently (the Drive doc remains the canonical artifact).
+
+3. If `config.publisher_command` is empty: leave the item as `approved` (not `published`), send a Telegram note `✅ Approved but no publisher configured. Set one with /review-publish-loop setup.`, and continue. The snapshot from step 2 is still written (if `approved_dir` is set) so another tool can pick it up.
+4. Otherwise: invoke the publisher. Two dispatch modes depending on the shape of `publisher_command`:
+   - **Slash command** (starts with `/`): the skill itself cannot invoke another slash command directly. Instead, print an instruction to the orchestrator (the surrounding Claude conversation) to run it next, including the content. If step 2 wrote a local snapshot, reference that path instead of inlining the body:
+     ```
+     NEXT_ACTION: run the slash command `<command>` with the approved file at <approved_local_path>.
+     ```
+     Otherwise inline the content directly:
      ```
      NEXT_ACTION: run the slash command `<command>` with the following content as its argument:
      ---
      <doc content>
      ---
      ```
-   - **Agent spec** (starts with `agent:`, e.g. `agent:general-purpose`): immediately dispatch via the `Agent` tool with `subagent_type=<name>` and a prompt that includes the doc content and instructions to publish.
-4. On successful dispatch (or successful handoff instruction): set the item's `status` to `published`, add `published_at` ISO timestamp.
-5. Send a Telegram confirmation:
+   - **Agent spec** (starts with `agent:`, e.g. `agent:general-purpose`): immediately dispatch via the `Agent` tool with `subagent_type=<name>` and a prompt that includes the doc content (or the snapshot path) and instructions to publish.
+5. On successful dispatch (or successful handoff instruction): set the item's `status` to `published`, add `published_at` ISO timestamp.
+6. Send a Telegram confirmation:
    ```
    🚀 <b>Published</b>: <title>
    ```
